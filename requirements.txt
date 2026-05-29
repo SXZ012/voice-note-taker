@@ -1,0 +1,17 @@
+# ============================================================
+# 语音笔记速记助手 — Python 依赖清单
+# 安装方式：pip install -r requirements.txt
+# ============================================================
+
+# --- 核心依赖（必须安装）---
+streamlit              # Web 界面框架
+speechrecognition       # 语音识别统一接口（封装 Google / Whisper 等后端）
+pyaudio                 # 麦克风音频采集
+openai                  # OpenAI 兼容客户端，用于调用 DeepSeek API
+python-dotenv           # 从 .env 文件加载环境变量（如 API_KEY）
+requests                # HTTP 请求库，用于阿里云语音识别 API
+
+# --- 可选依赖 ---
+# openai-whisper        # 本地 Whisper 语音识别引擎（支持离线转写）
+#                        # 如需使用，请取消上方注释后重新安装。
+#                        # 首次运行会自动下载 base 模型（约 140MB）。
