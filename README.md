@@ -8,12 +8,13 @@
 
 | 功能 | 说明 |
 |------|------|
-| 🎤 语音录制 | 通过麦克风录音，支持静音检测自动停止，也可设定固定时长 |
-| 📝 语音转文字 | 支持 Google 在线识别（免费）和 Whisper 本地识别（离线） |
-| 🤖 AI 整理笔记 | 调用 DeepSeek 大模型，自动提取摘要、待办事项、关键词 |
-| ✍️ 手动输入 | 也支持粘贴或手打文字，同样生成结构化笔记 |
-| 💾 本地存储 | 使用 SQLite 数据库保存所有笔记，随时查看和删除 |
-| 🎨 简洁界面 | 基于 Streamlit 的 Web 界面，操作直观 |
+| 🎤 语音录制 | 麦克风录音，静音检测自动停止，支持环境自适应灵敏度调节 |
+| 📝 语音转文字 | 支持三种引擎：阿里云一句话识别（国内高速）、Google 在线、Whisper 离线 |
+| 🤖 AI 整理笔记 | 调用 DeepSeek 大模型，自动提取摘要、待办事项、关键词；失败自动重试 |
+| 🔄 LLM 失败保护 | 识别原文自动保留，一键重新生成笔记，无需重新录音 |
+| ✍️ 手动输入 | 支持粘贴或手打文字，同样生成结构化笔记 |
+| 💾 本地存储 | SQLite 数据库，随时查看和删除历史笔记 |
+| 🎨 简洁界面 | 基于 Streamlit，录音灵敏度按场景一键切换（安静/一般/嘈杂） |
 
 ---
 
@@ -21,27 +22,33 @@
 
 - **语言**: Python 3.10+
 - **界面**: Streamlit
-- **语音识别**: `speech_recognition`（Google 在线 / Whisper 离线）
+- **语音识别**: `speech_recognition`（Google / Whisper）+ 阿里云 NLS FlashRecognizer
 - **大模型**: DeepSeek（通过 OpenAI 兼容接口）
 - **数据库**: SQLite
+- **容错机制**: Token 缓存、指数退避重试、超时保护、音频质量校验
 
 ---
 
 ## 📦 安装步骤
 
 ```bash
-# 1. 克隆或进入项目目录
+# 1. 进入项目目录
 cd voice-note-taker
 
-# 2. 安装依赖
+# 2. 创建虚拟环境（推荐）
+python3 -m venv venv
+source venv/bin/activate  # macOS/Linux
+# venv\Scripts\activate   # Windows
+
+# 3. 安装依赖
 pip install -r requirements.txt
 
-# （可选）如需本地 Whisper 离线识别，再执行：
-# pip install openai-whisper
+# macOS 用户如果 pyaudio 安装失败，先执行：
+# brew install portaudio
+# pip install pyaudio
 ```
 
-> **注意**：`pyaudio` 在 Windows 上可能需要额外安装；macOS 通常直接可用。  
-> 如果安装失败，请参考 [PyAudio 官方安装指南](https://people.csail.mit.edu/hubert/pyaudio/)。
+> 如需本地 Whisper 离线识别，额外执行：`pip install openai-whisper`（首次会自动下载约 140MB 模型）。
 
 ---
 
@@ -51,17 +58,22 @@ pip install -r requirements.txt
 
 ```bash
 # DeepSeek API Key（必填）
+# 获取地址：https://platform.deepseek.com/
 API_KEY=sk-xxxxxxxxxxxxxxxxxxxxxxxx
+
+# 阿里云语音识别（可选，国内用户推荐）
+# 获取地址：https://nls-portal.console.aliyun.com/
+ALIYUN_ACCESS_KEY_ID=LTAI5txxxxxxxxxxxx
+ALIYUN_ACCESS_KEY_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
+ALIYUN_APPKEY=5oy7xk6Vxxxxxx
 ```
 
-### 如何获取 DeepSeek API Key？
+### 如何获取各平台密钥？
 
-1. 访问 [DeepSeek 开放平台](https://platform.deepseek.com/)
-2. 注册 / 登录账号
-3. 在「API Keys」页面创建一个新 Key
-4. 复制并粘贴到 `.env` 文件中
-
-> 本项目的模型 ID 固定为 `deepseek-chat`，这是 DeepSeek 官方的别名，始终指向最新模型版本。
+| 平台 | 用途 | 获取地址 |
+|------|------|---------|
+| DeepSeek | AI 笔记整理（必填） | [platform.deepseek.com](https://platform.deepseek.com/) → API Keys |
+| 阿里云 NLS | 语音识别（推荐） | [nls-portal.console.aliyun.com](https://nls-portal.console.aliyun.com/) → 创建项目 → 获取 Appkey |
 
 ---
 
@@ -71,7 +83,7 @@ API_KEY=sk-xxxxxxxxxxxxxxxxxxxxxxxx
 streamlit run app.py
 ```
 
-浏览器会自动打开 `http://localhost:8501`，就可以开始使用了。
+浏览器打开 `http://localhost:8501`。侧边栏可切换语音识别引擎和录音灵敏度。
 
 ---
 
@@ -79,31 +91,43 @@ streamlit run app.py
 
 ### 方式一：录音速记
 
-1. 确认侧边栏 API Key 状态为绿色 ✅
-2. 切换到「🎤 录音速记」Tab
-3. 点击「🔴 开始录音」，开始说话
-4. 静音 1.5 秒后自动停止（或等固定时长）
-5. 系统自动转写文字，调用 AI 整理
-6. 查看生成的摘要、待办、关键词
-7. 点击「💾 保存此笔记」
+1. 侧边栏选择录音环境（安静/一般/嘈杂），系统自动调好灵敏度
+2. 确认 API Key 状态为绿色 ✅
+3. 切换到「🎤 录音速记」Tab，点击「🔴 开始录音」
+4. 说完话停顿后自动停止，系统依次：转写文字 → AI 整理
+5. 查看生成的摘要、待办、关键词，点击「💾 保存」
+
+> 如果 AI 整理失败，原文会自动保留在页面上，点击「🔄 重新生成」即可，不用重新录音。
 
 ### 方式二：文本速记
 
 1. 切换到「✍️ 文本速记」Tab
-2. 输入或粘贴文字
-3. 点击「✨ 生成结构化笔记」
-4. 保存即可
+2. 输入或粘贴文字 →「✨ 生成结构化笔记」→ 保存
 
 ---
 
-## 🧠 语音识别引擎切换
+## 🧠 语音识别引擎对比
 
-在 `asr_engine.py` 中，`transcribe()` 函数的 `engine` 参数：
+| 引擎 | 网络要求 | 速度 | 准确率 | 费用 | 推荐场景 |
+|------|---------|------|--------|------|---------|
+| 阿里云 | 需联网 | 快 ⚡ | 高 | 免费额度 / 低付费 | **国内首选** |
+| Google | 需翻墙 | 中 | 中 | 免费（有频率限制） | 海外用户 |
+| Whisper | 离线 | 慢 🐢 | 中 | 免费 | 无网络环境 |
 
-| 引擎 | 优点 | 缺点 |
-|------|------|------|
-| `google` | 免费、无需下载模型 | 需要联网，有频率限制 |
-| `whisper` | 离线可用，隐私性好 | 首次需下载模型（~140MB），速度较慢 |
+> 侧边栏可随时切换引擎。选阿里云时，缺少凭据会即时提示，不影响使用。
+
+---
+
+## 🛡️ 容错机制
+
+| 环节 | 保护措施 |
+|------|---------|
+| 阿里云 Token | 缓存 50 分钟，避免重复请求；获取失败自动重试 3 次 |
+| 语音识别 | 网络抖动/服务端 5xx 自动重试（指数退避：1s → 2s → 4s） |
+| Google 识别 | 10 秒超时保护，避免国内网络环境永久卡死 |
+| AI 笔记生成 | 失败自动重试 3 次；全部失败则保留原文 + 一键重试 |
+| 录音质量 | 自动检测时长（< 0.5s 拦截）和音量（过低提醒重录） |
+| 凭据校验 | 选阿里云引擎时即时检查密钥是否配齐，避免录音后才发现 |
 
 ---
 
@@ -113,13 +137,16 @@ streamlit run app.py
 A: 检查系统麦克风权限是否已授权给终端/IDE。
 
 **Q: 识别不出来？**
-A: 确保环境安静，说话清晰、音量适中。中文方言口音可能影响 Google 识别准确率。
+A: 确保环境安静，说话清晰。国内用户建议切换为阿里云引擎（Google 在国内可能超时）。
+
+**Q: 录音太灵敏/太迟钝？**
+A: 侧边栏「录音设置」切换环境模式——安静环境选「安静」，嘈杂环境选「嘈杂」。
 
 **Q: API 调用失败？**
-A: 检查 `.env` 文件中 `API_KEY` 是否正确，以及 DeepSeek 账户是否有余额。
+A: 检查 `.env` 中 `API_KEY` 是否正确，DeepSeek 账户是否有余额。临时失败会自动重试。
 
-**Q: Whisper 下载太慢？**
-A: 代码已自动设置 `HF_ENDPOINT=https://hf-mirror.com` 镜像加速。如果仍然慢，可手动设置代理。
+**Q: 阿里云识别报错？**
+A: 确认 `.env` 中三个阿里云配置项都已填写，且 Appkey 属于 NLS 语音识别服务（非其他阿里云产品）。
 
 ---
 
@@ -128,9 +155,11 @@ A: 代码已自动设置 `HF_ENDPOINT=https://hf-mirror.com` 镜像加速。如�
 ```
 voice-note-taker/
 ├── app.py              # Streamlit 主界面
-├── asr_engine.py       # 语音录制 & 识别模块
-├── note_processor.py   # LLM 笔记生成模块
-├── storage.py          # SQLite 数据存储模块
+├── asr_engine.py       # 语音录制、VAD、三种识别引擎、Token 缓存、重试
+├── note_processor.py   # DeepSeek LLM 笔记生成（含重试）
+├── storage.py          # SQLite 数据存储
 ├── requirements.txt    # Python 依赖清单
+├── .env.example        # 环境变量模板
+├── .gitignore          # Git 忽略规则（保护密钥和数据库）
 └── README.md           # 本文件
 ```
