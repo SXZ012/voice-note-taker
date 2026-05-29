@@ -453,16 +453,16 @@ def transcribe(audio_data: bytes, engine: str = "google") -> str:
             return text
 
         elif engine == "whisper":
-            # ---- 步骤 2b：本地 Whisper 识别 ----
-            # 首次运行时 Whisper 会自动下载 base 模型（约 140MB）
-            # 通过 HF_ENDPOINT 环境变量可设置 HF 镜像加速下载
-            import os
-
+            # ---- 步骤 2b：本地 Whisper 识别（带超时保护）----
+            # 首次运行会自动下载模型（约 140MB），用镜像加速
             if "HF_ENDPOINT" not in os.environ:
                 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
                 logger.info("已设置 HF_ENDPOINT 镜像以加速模型下载")
 
-            text = recognizer.recognize_whisper(
+            logger.info("Whisper 识别启动，超时 = %d 秒", ASR_TIMEOUT["whisper"])
+            text = _run_with_timeout(
+                recognizer.recognize_whisper,
+                ASR_TIMEOUT["whisper"],
                 sr_audio,
                 model="base",
                 language="zh",
